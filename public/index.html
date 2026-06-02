@@ -1,0 +1,1183 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Virtual World 3D</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0a0a1a; overflow: hidden; font-family: 'Segoe UI', sans-serif; color: #fff; }
+
+    #game-canvas { display: block; width: 100vw; height: 100vh; }
+
+    /* ── HUD ── */
+    #hud { position: fixed; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; z-index: 10; }
+
+    /* Controles */
+    #controls-hint {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 12px; padding: 8px 18px; font-size: 13px; color: #aaa;
+      pointer-events: none;
+    }
+
+    /* Painel lateral de NPCs */
+    #npc-panel {
+      position: fixed; top: 20px; right: 20px;
+      width: 180px; max-height: 40vh; overflow-y: auto;
+      background: rgba(10,10,30,0.85); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 14px; padding: 10px;
+      pointer-events: all;
+      z-index: 50;
+    }
+    #npc-panel h3 { font-size: 13px; color: #888; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px; }
+    .npc-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 8px; border-radius: 8px; margin-bottom: 4px;
+      cursor: pointer; transition: background 0.2s;
+    }
+    .npc-item:hover { background: rgba(255,255,255,0.08); }
+    .npc-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .npc-info { flex: 1; min-width: 0; }
+    .npc-name { font-size: 13px; font-weight: 600; }
+    .npc-action { font-size: 11px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .npc-emotion { font-size: 10px; padding: 2px 6px; border-radius: 10px; background: rgba(255,255,255,0.1); }
+
+    /* Feed de eventos */
+    #event-feed {
+      position: fixed; top: 20px; left: 20px;
+      width: 320px; max-height: 40vh;
+      display: flex; flex-direction: column; gap: 6px;
+      overflow-y: auto; pointer-events: all;
+      z-index: 40;
+      padding-right: 5px;
+    }
+    #event-feed::-webkit-scrollbar { width: 3px; }
+    .event-card {
+      background: rgba(10,10,30,0.9); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px; padding: 10px 12px;
+      animation: slideIn 0.3s ease;
+      pointer-events: all;
+    }
+    .event-card.conversation { border-left: 3px solid #4ECDC4; }
+    .event-card.creation { border-left: 3px solid #FFE66D; }
+    .event-card.greeting { border-left: 3px solid #FF6B6B; }
+    .event-header { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+    .event-avatar { width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: bold; flex-shrink: 0; }
+    .event-names { font-size: 12px; font-weight: 600; }
+    .event-emotion { font-size: 10px; color: #888; margin-left: auto; }
+    .event-msg { font-size: 12px; color: #ccc; margin-top: 2px; }
+    .event-response { font-size: 12px; color: #aaa; margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,0.06); }
+    .event-response::before { content: '↩ '; color: #4ECDC4; }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(-20px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    /* Chat com NPC - Movido para a Esquerda */
+    #chat-panel {
+      position: fixed; bottom: 60px; left: 20px;
+      width: 400px; max-width: 90vw;
+      background: rgba(10,10,30,0.95); border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 16px; padding: 16px;
+      display: none; pointer-events: all;
+      z-index: 200;
+    }
+    #chat-panel.active { display: block; }
+    #chat-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    #chat-npc-dot { width: 14px; height: 14px; border-radius: 50%; }
+    #chat-npc-name { font-size: 15px; font-weight: 700; }
+    #chat-close { margin-left: auto; cursor: pointer; color: #666; font-size: 18px; background: none; border: none; color: #888; }
+    #chat-close:hover { color: #fff; }
+    #chat-messages {
+      height: 250px; overflow-y: auto; margin-bottom: 10px;
+      display: flex; flex-direction: column; gap: 6px;
+      padding-right: 5px;
+    }
+    .chat-msg { padding: 8px 12px; border-radius: 10px; font-size: 13px; max-width: 85%; }
+    .chat-msg.player { background: rgba(78,205,196,0.2); align-self: flex-end; color: #4ECDC4; }
+    .chat-msg.npc { background: rgba(255,255,255,0.08); align-self: flex-start; color: #eee; }
+    .chat-msg .sender { font-size: 10px; opacity: 0.6; margin-bottom: 2px; }
+    #chat-input-row { display: flex; gap: 8px; }
+    #chat-input {
+      flex: 1; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 10px; padding: 8px 12px; color: #fff; font-size: 13px; outline: none;
+    }
+    #chat-input:focus { border-color: rgba(78,205,196,0.5); }
+    #chat-send {
+      background: #4ECDC4; border: none; border-radius: 10px; padding: 8px 16px;
+      color: #000; font-weight: 700; cursor: pointer; font-size: 13px;
+    }
+    #chat-send:hover { background: #3dbdb5; }
+
+    /* Minimap */
+    #minimap {
+      position: fixed; top: 20px; right: 20px;
+      width: 100px; height: 100px;
+      background: rgba(10,10,30,0.85); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px; overflow: hidden;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    /* Joystick Mobile */
+    #joystick-container {
+      position: fixed; bottom: 40px; left: 40px;
+      width: 120px; height: 120px;
+      background: rgba(255,255,255,0.1); border-radius: 50%;
+      display: none; touch-action: none; pointer-events: all; z-index: 100;
+    }
+    #joystick-knob {
+      position: absolute; top: 50%; left: 50%;
+      width: 50px; height: 50px; margin: -25px;
+      background: rgba(78,205,196,0.6); border-radius: 50%;
+      box-shadow: 0 0 15px rgba(78,205,196,0.4);
+    }
+    @media (max-width: 768px) {
+      #joystick-container { display: block; }
+      #npc-panel { width: 140px; top: 10px; right: 10px; font-size: 10px; }
+      #event-feed { width: 85vw; height: 25vh; top: auto; bottom: 180px; left: 10px; flex-direction: column-reverse; }
+      #minimap { top: 10px; left: 10px; right: auto; width: 80px; height: 80px; }
+      #chat-panel { width: 95vw; bottom: 10px; left: 10px; transform: none; }
+      #controls-hint { display: none; }
+    }
+    /* Ajuste para Horizontal */
+    @media (max-height: 500px) {
+      #event-feed { width: 250px; height: 60vh; top: 10px; bottom: auto; left: 10px; }
+      #joystick-container { bottom: 20px; left: 20px; width: 100px; height: 100px; }
+      #minimap { display: none; }
+      #npc-panel { right: 10px; top: 10px; max-height: 80vh; }
+    }
+    #minimap canvas { width: 100%; height: 100%; }
+
+    /* Menu de Construção da Minny */
+    #build-menu {
+      position: fixed; bottom: 20px; right: 20px;
+      display: flex; gap: 8px; z-index: 150;
+    }
+    .build-btn {
+      width: 44px; height: 44px; border-radius: 12px;
+      background: rgba(78,205,196,0.8); border: none;
+      color: #000; font-size: 20px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+    }
+    .build-btn:active { transform: scale(0.9); }
+
+    /* Notificação de criação */
+    #creation-toast {
+      position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+      background: rgba(255,230,109,0.15); border: 1px solid rgba(255,230,109,0.4);
+      border-radius: 10px; padding: 8px 16px; font-size: 13px; color: #FFE66D;
+      display: none; pointer-events: none; z-index: 300;
+    }
+
+    /* Loading */
+    #loading {
+      position: fixed; inset: 0; background: #0a0a1a;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 1000; gap: 16px;
+    }
+    #loading h1 { font-size: 28px; font-weight: 700; }
+    #loading p { color: #666; font-size: 14px; }
+    .loader { width: 40px; height: 40px; border: 3px solid rgba(255,255,255,0.1); border-top-color: #4ECDC4; border-radius: 50%; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 2px; }
+  </style>
+</head>
+<body>
+
+<div id="loading">
+  <h1>🌍 Virtual World 3D</h1>
+  <div class="loader"></div>
+  <p>Conectando ao mundo...</p>
+</div>
+
+<canvas id="game-canvas"></canvas>
+
+<div id="hud">
+  <div id="event-feed"></div>
+
+  <div id="npc-panel">
+    <h3>🤖 NPCs Ativos</h3>
+    <div id="npc-list"></div>
+  </div>
+
+  <div id="minimap"><canvas id="minimap-canvas" width="100" height="100"></canvas></div>
+  
+  <div id="joystick-container">
+    <div id="joystick-knob"></div>
+  </div>
+
+  <div id="controls-hint">W A S D — Mover &nbsp;|&nbsp; Clique no NPC — Conversar &nbsp;|&nbsp; Mouse — Câmera</div>
+</div>
+
+<div id="chat-panel">
+  <div id="chat-header">
+    <div id="chat-npc-dot"></div>
+    <div id="chat-npc-name">NPC</div>
+    <button id="chat-close">✕</button>
+  </div>
+  <div id="chat-messages"></div>
+  <div id="chat-input-row">
+    <input id="chat-input" type="text" placeholder="Digite sua mensagem..." maxlength="200" />
+    <button id="chat-send">Enviar</button>
+  </div>
+</div>
+
+<div id="build-menu">
+  <button class="build-btn" onclick="minnyBuild('house')" title="Casa">🏠</button>
+  <button class="build-btn" onclick="minnyBuild('tower')" title="Torre">🗼</button>
+  <button class="build-btn" onclick="minnyBuild('fountain')" title="Fonte">⛲</button>
+  <button class="build-btn" onclick="minnyBuild('garden')" title="Jardim">🌸</button>
+</div>
+
+<div id="creation-toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════════════
+// VIRTUAL WORLD 3D — Frontend Engine
+// ═══════════════════════════════════════════════════════════════════
+
+const WORLD_SIZE = 120;
+let ws, playerId, playerMesh;
+const npcMeshes = {};
+const npcData = {};
+const worldObjectMeshes = {};
+let activeChatNPC = null;
+let keys = {};
+let joystick = { active: false, x: 0, y: 0 };
+let mouseDown = false, lastMouseX = 0, lastMouseY = 0;
+let cameraAngleH = 0, cameraAngleV = 0.4;
+let cameraDistance = 18;
+
+// ── Three.js Setup ──────────────────────────────────────────────────
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d0d2b);
+scene.fog = new THREE.Fog(0x0d0d2b, 60, 140);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
+
+// ── Iluminação ──────────────────────────────────────────────────────
+const ambientLight = new THREE.AmbientLight(0x223366, 0.8);
+scene.add(ambientLight);
+
+const sunLight = new THREE.DirectionalLight(0xffeedd, 1.2);
+sunLight.position.set(40, 80, 30);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.width = 2048;
+sunLight.shadow.mapSize.height = 2048;
+sunLight.shadow.camera.near = 0.5;
+sunLight.shadow.camera.far = 300;
+sunLight.shadow.camera.left = -100;
+sunLight.shadow.camera.right = 100;
+sunLight.shadow.camera.top = 100;
+sunLight.shadow.camera.bottom = -100;
+scene.add(sunLight);
+
+// Luz de preenchimento azulada (noite)
+const fillLight = new THREE.HemisphereLight(0x223366, 0x112244, 0.5);
+scene.add(fillLight);
+
+// ── Chão ────────────────────────────────────────────────────────────
+const groundGeo = new THREE.PlaneGeometry(WORLD_SIZE * 2, WORLD_SIZE * 2, 40, 40);
+const groundMat = new THREE.MeshLambertMaterial({ color: 0x1a2a1a });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Grade no chão
+const gridHelper = new THREE.GridHelper(WORLD_SIZE * 2, 60, 0x223322, 0x1a2a1a);
+gridHelper.position.y = 0.01;
+scene.add(gridHelper);
+
+// ── Estrelas ────────────────────────────────────────────────────────
+const starGeo = new THREE.BufferGeometry();
+const starVerts = [];
+for (let i = 0; i < 2000; i++) {
+  starVerts.push(
+    (Math.random() - 0.5) * 600,
+    Math.random() * 200 + 50,
+    (Math.random() - 0.5) * 600
+  );
+}
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starVerts, 3));
+const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.4, transparent: true, opacity: 0.7 });
+scene.add(new THREE.Points(starGeo, starMat));
+
+// ── Edifícios ───────────────────────────────────────────────────────
+const buildingConfigs = [
+  { x: 20,  z: 20,  w: 8,  h: 18, d: 8,  color: 0x2a3a5a },
+  { x: -25, z: 15,  w: 10, h: 12, d: 10, color: 0x3a2a5a },
+  { x: 35,  z: -30, w: 7,  h: 22, d: 7,  color: 0x2a4a3a },
+  { x: -40, z: -25, w: 9,  h: 15, d: 9,  color: 0x4a3a2a },
+  { x: 50,  z: 30,  w: 6,  h: 28, d: 6,  color: 0x2a2a5a },
+  { x: -50, z: 40,  w: 8,  h: 10, d: 8,  color: 0x3a4a2a },
+  { x: 55,  z: -40, w: 7,  h: 20, d: 7,  color: 0x4a2a3a },
+  { x: -55, z: -50, w: 10, h: 16, d: 10, color: 0x2a3a4a },
+  { x: 0,   z: 40,  w: 12, h: 8,  d: 12, color: 0x3a3a3a },
+  { x: -15, z: -35, w: 8,  h: 14, d: 8,  color: 0x2a4a4a },
+];
+
+buildingConfigs.forEach(b => {
+  const geo = new THREE.BoxGeometry(b.w, b.h, b.d);
+  const mat = new THREE.MeshLambertMaterial({ color: b.color });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(b.x, b.h / 2, b.z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+
+  // Janelas (planos emissivos)
+  for (let row = 0; row < Math.floor(b.h / 3); row++) {
+    for (let col = 0; col < 2; col++) {
+      if (Math.random() < 0.6) {
+        const winGeo = new THREE.PlaneGeometry(1.2, 0.8);
+        const winMat = new THREE.MeshBasicMaterial({
+          color: Math.random() < 0.7 ? 0xffffaa : 0x88aaff,
+          transparent: true, opacity: 0.8
+        });
+        const win = new THREE.Mesh(winGeo, winMat);
+        win.position.set(b.x + (col - 0.5) * 3, row * 3 + 2, b.z + b.d / 2 + 0.05);
+        scene.add(win);
+      }
+    }
+  }
+});
+
+// Estradas
+function addRoad(x, z, w, d) {
+  const geo = new THREE.PlaneGeometry(w, d);
+  const mat = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(x, 0.02, z);
+  scene.add(mesh);
+}
+addRoad(0, 0, 6, WORLD_SIZE * 2);   // estrada vertical
+addRoad(0, 0, WORLD_SIZE * 2, 6);   // estrada horizontal
+
+// ── Funções de criação de NPC/Player ───────────────────────────────
+function createCharacterMesh(color, isPlayer = false) {
+  const group = new THREE.Group();
+
+  // Corpo (cilindro + esfera topo para simular cápsula)
+  const bodyGeo = new THREE.CylinderGeometry(0.38, 0.38, 1.0, 12);
+  const bodyMat = new THREE.MeshLambertMaterial({ color: isPlayer ? 0x4ECDC4 : color });
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.position.y = 1.0;
+  body.castShadow = true;
+  group.add(body);
+
+  // Topo do corpo (arredondado)
+  const topGeo = new THREE.SphereGeometry(0.38, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  const top = new THREE.Mesh(topGeo, bodyMat);
+  top.position.y = 1.5;
+  group.add(top);
+
+  // Base do corpo (arredondada)
+  const botGeo = new THREE.SphereGeometry(0.38, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
+  const bot = new THREE.Mesh(botGeo, bodyMat);
+  bot.position.y = 0.5;
+  group.add(bot);
+
+  // Cabeça
+  const headGeo = new THREE.SphereGeometry(0.35, 16, 16);
+  const headMat = new THREE.MeshLambertMaterial({ color: isPlayer ? 0x3dbdb5 : color });
+  const head = new THREE.Mesh(headGeo, headMat);
+  head.position.y = 2.0;
+  head.castShadow = true;
+  group.add(head);
+
+  // Olhos
+  const eyeGeo = new THREE.SphereGeometry(0.07, 8, 8);
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  [-0.12, 0.12].forEach(ex => {
+    const eye = new THREE.Mesh(eyeGeo, eyeMat);
+    eye.position.set(ex, 2.05, 0.3);
+    group.add(eye);
+  });
+
+  return group;
+}
+
+function createNPCLabel(npc) {
+  // Label flutuante acima do NPC (sprite com canvas)
+  const canvas2d = document.createElement('canvas');
+  canvas2d.width = 256;
+  canvas2d.height = 80;
+  const ctx = canvas2d.getContext('2d');
+
+  ctx.fillStyle = 'rgba(10,10,30,0.85)';
+  roundRect(ctx, 0, 0, 256, 80, 12);
+  ctx.fill();
+
+  ctx.fillStyle = npc.color;
+  ctx.font = 'bold 22px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.fillText(npc.name, 128, 30);
+
+  ctx.fillStyle = '#aaaaaa';
+  ctx.font = '16px Segoe UI';
+  ctx.fillText(npc.emotion, 128, 55);
+
+  const texture = new THREE.CanvasTexture(canvas2d);
+  const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true });
+  const sprite = new THREE.Sprite(spriteMat);
+  sprite.scale.set(3, 1, 1);
+  sprite.position.y = 3.2;
+  return sprite;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function spawnNPC(npc) {
+  const group = createCharacterMesh(parseInt(npc.color.replace('#', '0x')), false);
+  group.position.set(npc.position.x, 0, npc.position.z);
+  group.userData = { npcId: npc.id, isNPC: true };
+
+  const label = createNPCLabel(npc);
+  group.add(label);
+  group.userData.label = label;
+
+  scene.add(group);
+  npcMeshes[npc.id] = group;
+  npcData[npc.id] = { ...npc, targetPosition: null };
+}
+
+function updateNPCLabel(npcId) {
+  const npc = npcData[npcId];
+  const mesh = npcMeshes[npcId];
+  if (!npc || !mesh) return;
+
+  const label = mesh.userData.label;
+  if (!label) return;
+
+  const canvas2d = document.createElement('canvas');
+  canvas2d.width = 256;
+  canvas2d.height = 80;
+  const ctx = canvas2d.getContext('2d');
+
+  ctx.fillStyle = 'rgba(10,10,30,0.85)';
+  roundRect(ctx, 0, 0, 256, 80, 12);
+  ctx.fill();
+
+  ctx.fillStyle = npc.color;
+  ctx.font = 'bold 22px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.fillText(npc.name, 128, 30);
+
+  ctx.fillStyle = '#aaaaaa';
+  ctx.font = '16px Segoe UI';
+  const actionShort = npc.currentAction ? npc.currentAction.substring(0, 22) : npc.emotion;
+  ctx.fillText(actionShort + (npc.currentAction && npc.currentAction.length > 22 ? '…' : ''), 128, 55);
+
+  label.material.map = new THREE.CanvasTexture(canvas2d);
+  label.material.map.needsUpdate = true;
+}
+
+// ── Bolha de fala ───────────────────────────────────────────────────
+const speechBubbles = [];
+
+function showSpeechBubble(npcId, text, duration = 5000) {
+  const mesh = npcMeshes[npcId];
+  if (!mesh) return;
+
+  // Remover bolha anterior do mesmo NPC
+  speechBubbles.filter(b => b.npcId === npcId).forEach(b => {
+    scene.remove(b.sprite);
+  });
+  speechBubbles.splice(0, speechBubbles.length, ...speechBubbles.filter(b => b.npcId !== npcId));
+
+  const canvas2d = document.createElement('canvas');
+  canvas2d.width = 512;
+  canvas2d.height = 128;
+  const ctx = canvas2d.getContext('2d');
+
+  // Fundo
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  roundRect(ctx, 4, 4, 504, 100, 16);
+  ctx.fill();
+
+  // Texto
+  ctx.fillStyle = '#111';
+  ctx.font = '18px Segoe UI';
+  ctx.textAlign = 'center';
+
+  // Quebrar texto em linhas
+  const words = text.split(' ');
+  let line = '';
+  let lines = [];
+  for (const word of words) {
+    const test = line + word + ' ';
+    if (ctx.measureText(test).width > 460 && line !== '') {
+      lines.push(line.trim());
+      line = word + ' ';
+    } else {
+      line = test;
+    }
+  }
+  lines.push(line.trim());
+  lines = lines.slice(0, 3); // máx 3 linhas
+
+  lines.forEach((l, i) => ctx.fillText(l, 256, 36 + i * 26));
+
+  const texture = new THREE.CanvasTexture(canvas2d);
+  const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true });
+  const sprite = new THREE.Sprite(spriteMat);
+  sprite.scale.set(6, 1.5, 1);
+  sprite.position.copy(mesh.position);
+  sprite.position.y = 4.5;
+  scene.add(sprite);
+
+  const bubble = { sprite, npcId, expiry: Date.now() + duration };
+  speechBubbles.push(bubble);
+}
+
+// ── Objetos criados pelos NPCs ──────────────────────────────────────
+const OBJECT_COLORS = [0xFFE66D, 0xFF6B6B, 0x4ECDC4, 0xA8E6CF, 0xFF8B94, 0xB8B8FF];
+const OBJECT_SHAPES = ['box', 'sphere', 'cylinder', 'cone', 'torus'];
+
+function spawnWorldObject(obj) {
+  if (worldObjectMeshes[obj.id]) return;
+
+  const group = new THREE.Group();
+  const color = parseInt((obj.creatorColor || '#ffffff').replace('#', '0x'));
+  const mat = new THREE.MeshLambertMaterial({ color });
+
+  if (obj.type === 'house') {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 4), mat);
+    base.position.y = 1.5;
+    group.add(base);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.5, 2, 4), new THREE.MeshLambertMaterial({ color: 0x8b4513 }));
+    roof.position.y = 4;
+    roof.rotation.y = Math.PI / 4;
+    group.add(roof);
+  } else if (obj.type === 'tower') {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2, 8, 8), mat);
+    body.position.y = 4;
+    group.add(body);
+    const top = new THREE.Mesh(new THREE.SphereGeometry(1.8, 8, 8), mat);
+    top.position.y = 8;
+    group.add(top);
+  } else if (obj.type === 'fountain') {
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2, 0.5, 16), new THREE.MeshLambertMaterial({ color: 0x888888 }));
+    bowl.position.y = 0.25;
+    group.add(bowl);
+    const water = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 0.4, 16), new THREE.MeshLambertMaterial({ color: 0x00aaff, transparent: true, opacity: 0.7 }));
+    water.position.y = 0.4;
+    group.add(water);
+  } else if (obj.type === 'garden') {
+    for(let i=0; i<12; i++) {
+      const flower = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 8), new THREE.MeshLambertMaterial({ color: Math.random() * 0xffffff }));
+      flower.position.set((Math.random()-0.5)*5, 0.25, (Math.random()-0.5)*5);
+      group.add(flower);
+    }
+  } else {
+    const column = new THREE.Mesh(new THREE.BoxGeometry(1.2, 5, 1.2), mat);
+    column.position.y = 2.5;
+    group.add(column);
+    const statue = new THREE.Mesh(new THREE.TorusKnotGeometry(0.7, 0.2, 64, 8), new THREE.MeshLambertMaterial({ color: 0xffd700 }));
+    statue.position.y = 6;
+    group.add(statue);
+  }
+
+  group.position.set(obj.position.x, 0, obj.position.z);
+  group.traverse(c => { if(c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+  scene.add(group);
+  worldObjectMeshes[obj.id] = group;
+
+  // Animação de surgimento
+  group.scale.set(0.01, 0.01, 0.01);
+  let t = 0;
+  const grow = setInterval(() => {
+    t += 0.04;
+    const s = Math.min(1, t);
+    group.scale.set(s, s, s);
+    if (t >= 1) {
+      group.scale.set(1, 1, 1);
+      clearInterval(grow);
+    }
+  }, 30);
+}
+
+function minnyBuild(type) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const pos = { 
+    x: playerMesh.position.x + Math.sin(playerMesh.rotation.y) * 6, 
+    z: playerMesh.position.z + Math.cos(playerMesh.rotation.y) * 6 
+  };
+  ws.send(JSON.stringify({
+    type: 'player-create',
+    objType: type,
+    position: pos
+  }));
+}
+
+// ── Player ──────────────────────────────────────────────────────────
+playerMesh = createCharacterMesh(0x4ECDC4, true);
+playerMesh.position.set(0, 0, 0);
+scene.add(playerMesh);
+
+// ── Raycaster para clique nos NPCs ──────────────────────────────────
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+
+canvas.addEventListener('click', (e) => {
+  if (activeChatNPC) return;
+  mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+
+  const npcGroupMeshes = [];
+  Object.entries(npcMeshes).forEach(([id, group]) => {
+    group.traverse(child => {
+      if (child.isMesh) {
+        child.userData.npcId = id;
+        npcGroupMeshes.push(child);
+      }
+    });
+  });
+
+  const hits = raycaster.intersectObjects(npcGroupMeshes);
+  if (hits.length > 0) {
+    const npcId = hits[0].object.userData.npcId;
+    if (npcId) openChat(npcId);
+  }
+});
+
+// ── Chat ─────────────────────────────────────────────────────────────
+function openChat(npcId) {
+  const npc = npcData[npcId];
+  if (!npc) return;
+  activeChatNPC = npcId;
+
+  document.getElementById('chat-npc-dot').style.background = npc.color;
+  document.getElementById('chat-npc-name').textContent = npc.name;
+  document.getElementById('chat-messages').innerHTML = '';
+  document.getElementById('chat-panel').classList.add('active');
+  document.getElementById('chat-input').focus();
+
+  addChatMsg('npc', npc.name, `Olá! Eu sou ${npc.name}. ${npc.currentAction ? 'Estava ' + npc.currentAction + '.' : ''} Como posso ajudar?`);
+}
+
+function closeChat() {
+  activeChatNPC = null;
+  document.getElementById('chat-panel').classList.remove('active');
+}
+
+function addChatMsg(type, sender, text) {
+  const msgs = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = `chat-msg ${type}`;
+  div.innerHTML = `<div class="sender">${sender}</div>${text}`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+document.getElementById('chat-close').addEventListener('click', closeChat);
+
+document.getElementById('chat-send').addEventListener('click', sendChatMessage);
+document.getElementById('chat-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') sendChatMessage();
+});
+
+function sendChatMessage() {
+  const input = document.getElementById('chat-input');
+  const text = input.value.trim();
+  if (!text || !activeChatNPC || !ws) return;
+
+  addChatMsg('player', 'Você', text);
+  input.value = '';
+
+  ws.send(JSON.stringify({
+    type: 'player-chat',
+    npcId: activeChatNPC,
+    message: text
+  }));
+}
+
+// ── Controles ────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === 'Escape') closeChat();
+});
+document.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+canvas.addEventListener('mousedown', e => { mouseDown = true; lastMouseX = e.clientX; lastMouseY = e.clientY; });
+document.addEventListener('mouseup', () => { mouseDown = false; });
+document.addEventListener('mousemove', e => {
+  if (!mouseDown) return;
+  const dx = e.clientX - lastMouseX;
+  const dy = e.clientY - lastMouseY;
+  cameraAngleH -= dx * 0.005;
+  cameraAngleV = Math.max(0.1, Math.min(1.2, cameraAngleV + dy * 0.005));
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+});
+
+canvas.addEventListener('wheel', e => {
+  cameraDistance = Math.max(5, Math.min(50, cameraDistance + e.deltaY * 0.02));
+});
+
+// ── Joystick Logic ──────────────────────────────────────────────────
+const joyContainer = document.getElementById('joystick-container');
+const joyKnob = document.getElementById('joystick-knob');
+let joyBasePos = { x: 0, y: 0 };
+
+joyContainer.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const touch = e.touches[0];
+  const rect = joyContainer.getBoundingClientRect();
+  joyBasePos = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  joystick.active = true;
+  updateJoystick(touch);
+}, { passive: false });
+
+document.addEventListener('touchmove', e => {
+  if (joystick.active) {
+    updateJoystick(e.touches[0]);
+  } else {
+    // Camera touch control
+    const touch = e.touches[0];
+    if (touch.clientX > window.innerWidth / 2) { // Right half of screen for camera
+      const dx = touch.clientX - lastMouseX;
+      const dy = touch.clientY - lastMouseY;
+      cameraAngleH -= dx * 0.008;
+      cameraAngleV = Math.max(0.1, Math.min(1.2, cameraAngleV + dy * 0.008));
+    }
+  }
+  lastMouseX = e.touches[0].clientX;
+  lastMouseY = e.touches[0].clientY;
+}, { passive: false });
+
+document.addEventListener('touchend', () => {
+  joystick.active = false;
+  joystick.x = 0; joystick.y = 0;
+  joyKnob.style.transform = 'translate(0, 0)';
+});
+
+function updateJoystick(touch) {
+  const dx = touch.clientX - joyBasePos.x;
+  const dy = touch.clientY - joyBasePos.y;
+  const dist = Math.sqrt(dx*dx + dy*dy);
+  const maxDist = 45;
+  
+  const angle = Math.atan2(dy, dx);
+  const limitedDist = Math.min(dist, maxDist);
+  
+  const moveX = Math.cos(angle) * limitedDist;
+  const moveY = Math.sin(angle) * limitedDist;
+  
+  joyKnob.style.transform = `translate(${moveX}px, ${moveY}px)`;
+  
+  joystick.x = moveX / maxDist;
+  joystick.y = moveY / maxDist;
+}
+
+// ── Minimap ──────────────────────────────────────────────────────────
+const minimapCanvas = document.getElementById('minimap-canvas');
+const mCtx = minimapCanvas.getContext('2d');
+
+function drawMinimap() {
+  const W = 140, H = 140;
+  const scale = W / (WORLD_SIZE * 2);
+
+  mCtx.fillStyle = '#0a0a1a';
+  mCtx.fillRect(0, 0, W, H);
+
+  // Estradas
+  mCtx.fillStyle = '#1a1a1a';
+  mCtx.fillRect(0, H/2 - 3, W, 6);
+  mCtx.fillRect(W/2 - 3, 0, 6, H);
+
+  // Edifícios
+  mCtx.fillStyle = '#2a3a5a';
+  buildingConfigs.forEach(b => {
+    const mx = (b.x + WORLD_SIZE) * scale - b.w * scale / 2;
+    const mz = (b.z + WORLD_SIZE) * scale - b.d * scale / 2;
+    mCtx.fillRect(mx, mz, b.w * scale, b.d * scale);
+  });
+
+  // Objetos do mundo
+  Object.values(worldObjectMeshes).forEach(mesh => {
+    const mx = (mesh.position.x + WORLD_SIZE) * scale;
+    const mz = (mesh.position.z + WORLD_SIZE) * scale;
+    mCtx.fillStyle = '#FFE66D';
+    mCtx.beginPath();
+    mCtx.arc(mx, mz, 2, 0, Math.PI * 2);
+    mCtx.fill();
+  });
+
+  // NPCs
+  Object.values(npcData).forEach(npc => {
+    const mx = (npc.position.x + WORLD_SIZE) * scale;
+    const mz = (npc.position.z + WORLD_SIZE) * scale;
+    mCtx.fillStyle = npc.color;
+    mCtx.beginPath();
+    mCtx.arc(mx, mz, 3, 0, Math.PI * 2);
+    mCtx.fill();
+  });
+
+  // Player
+  const px = (playerMesh.position.x + WORLD_SIZE) * scale;
+  const pz = (playerMesh.position.z + WORLD_SIZE) * scale;
+  mCtx.fillStyle = '#4ECDC4';
+  mCtx.beginPath();
+  mCtx.arc(px, pz, 4, 0, Math.PI * 2);
+  mCtx.fill();
+  mCtx.strokeStyle = '#fff';
+  mCtx.lineWidth = 1;
+  mCtx.stroke();
+}
+
+// ── Painel de NPCs ───────────────────────────────────────────────────
+function updateNPCPanel() {
+  const list = document.getElementById('npc-list');
+  list.innerHTML = '';
+  Object.values(npcData).forEach(npc => {
+    const item = document.createElement('div');
+    item.className = 'npc-item';
+    item.innerHTML = `
+      <div class="npc-dot" style="background:${npc.color}"></div>
+      <div class="npc-info">
+        <div class="npc-name">${npc.name}</div>
+        <div class="npc-action">${npc.currentAction || npc.emotion}</div>
+      </div>
+      <div class="npc-emotion">${npc.emotion}</div>
+    `;
+    item.addEventListener('click', () => openChat(npc.id));
+    list.appendChild(item);
+  });
+}
+
+// ── Toast de criação ─────────────────────────────────────────────────
+function showCreationToast(npcName, action) {
+  const toast = document.getElementById('creation-toast');
+  toast.textContent = `✨ ${npcName} ${action}`;
+  toast.style.display = 'block';
+  setTimeout(() => { toast.style.display = 'none'; }, 4000);
+}
+
+// ── Feed de eventos ──────────────────────────────────────────────────
+function addEventCard(type, html) {
+  const feed = document.getElementById('event-feed');
+  const card = document.createElement('div');
+  card.className = `event-card ${type}`;
+  card.innerHTML = html;
+  
+  // No mobile vertical, inserimos no topo. No desktop/horizontal, no final.
+  if (window.innerWidth < 768 && window.innerHeight > window.innerWidth) {
+    feed.insertBefore(card, feed.firstChild);
+  } else {
+    feed.appendChild(card);
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  // Limitar a 30 cards para histórico
+  while (feed.children.length > 30) {
+    if (window.innerWidth < 768 && window.innerHeight > window.innerWidth) {
+        feed.removeChild(feed.lastChild);
+    } else {
+        feed.removeChild(feed.firstChild);
+    }
+  }
+}
+
+// ── WebSocket ────────────────────────────────────────────────────────
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}`);
+
+  ws.onopen = () => {
+    console.log('WebSocket conectado');
+    document.getElementById('loading').style.display = 'none';
+  };
+
+  ws.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    handleMessage(data);
+  };
+
+  ws.onclose = () => {
+    console.log('WebSocket desconectado, reconectando...');
+    setTimeout(connectWS, 2000);
+  };
+
+  ws.onerror = (err) => console.error('WS error:', err);
+}
+
+function handleMessage(data) {
+  switch (data.type) {
+    case 'init':
+      playerId = data.playerId;
+      data.npcs.forEach(npc => {
+        npcData[npc.id] = npc;
+        spawnNPC(npc);
+      });
+      data.worldObjects.forEach(obj => spawnWorldObject(obj));
+      updateNPCPanel();
+      break;
+
+    case 'npc-move':
+      if (npcData[data.npcId]) {
+        npcData[data.npcId].targetPosition = data.targetPosition;
+        npcData[data.npcId].currentAction = data.currentAction;
+        npcData[data.npcId].emotion = data.emotion;
+        updateNPCLabel(data.npcId);
+        updateNPCPanel();
+      }
+      break;
+
+    case 'npc-arrived':
+      if (npcData[data.npcId]) {
+        npcData[data.npcId].position = data.position;
+        npcData[data.npcId].targetPosition = null;
+        if (npcMeshes[data.npcId]) {
+          npcMeshes[data.npcId].position.set(data.position.x, 0, data.position.z);
+        }
+      }
+      break;
+
+    case 'npc-conversation': {
+      const fromNPC = npcData[data.fromId];
+      const toNPC = npcData[data.toId];
+      if (fromNPC) { fromNPC.emotion = data.fromEmotion; fromNPC.currentAction = `conversando com ${data.to}`; }
+      if (toNPC) { toNPC.emotion = data.toEmotion; toNPC.currentAction = `conversando com ${data.from}`; }
+
+      showSpeechBubble(data.fromId, data.message, 5000);
+      setTimeout(() => showSpeechBubble(data.toId, data.response, 5000), 1500);
+
+      addEventCard('conversation', `
+        <div class="event-header">
+          <div class="event-avatar" style="background:${data.fromColor}">${data.from[0]}</div>
+          <div class="event-names">${data.from} → ${data.to}</div>
+          <div class="event-emotion">${data.fromEmotion}</div>
+        </div>
+        <div class="event-msg">${data.message}</div>
+        <div class="event-response">${data.response}</div>
+      `);
+
+      updateNPCLabel(data.fromId);
+      updateNPCLabel(data.toId);
+      updateNPCPanel();
+      break;
+    }
+
+    case 'npc-created-object': {
+      spawnWorldObject(data.object);
+      showSpeechBubble(data.npcId, data.object.description, 6000);
+      showCreationToast(data.npcName, data.object.description);
+
+      if (npcData[data.npcId]) {
+        npcData[data.npcId].emotion = data.emotion;
+        npcData[data.npcId].currentAction = data.object.description;
+        updateNPCLabel(data.npcId);
+      }
+
+      addEventCard('creation', `
+        <div class="event-header">
+          <div class="event-avatar" style="background:${data.npcColor}">${data.npcName[0]}</div>
+          <div class="event-names">✨ ${data.npcName}</div>
+          <div class="event-emotion">criativo</div>
+        </div>
+        <div class="event-msg">${data.object.description}</div>
+      `);
+
+      updateNPCPanel();
+      break;
+    }
+
+    case 'npc-greet-player': {
+      showSpeechBubble(data.npcId, data.message, 7000);
+      if (npcData[data.npcId]) {
+        npcData[data.npcId].emotion = data.emotion;
+        updateNPCLabel(data.npcId);
+      }
+
+      addEventCard('greeting', `
+        <div class="event-header">
+          <div class="event-avatar" style="background:${data.npcColor}">${data.npcName[0]}</div>
+          <div class="event-names">${data.npcName} te cumprimentou!</div>
+        </div>
+        <div class="event-msg">${data.message}</div>
+      `);
+      break;
+    }
+
+    case 'npc-response': {
+      if (activeChatNPC === data.npcId) {
+        addChatMsg('npc', data.npcName, data.response);
+      }
+      showSpeechBubble(data.npcId, data.response, 6000);
+      if (npcData[data.npcId]) {
+        npcData[data.npcId].emotion = data.emotion;
+        updateNPCLabel(data.npcId);
+      }
+      break;
+    }
+  }
+}
+
+// ── Loop de animação ─────────────────────────────────────────────────
+const clock = new THREE.Clock();
+let lastSentPos = { x: 0, z: 0 };
+let sendTimer = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const delta = clock.getDelta();
+
+  // Movimento do player
+  const speed = 10;
+  let moved = false;
+  const forward = new THREE.Vector3(-Math.sin(cameraAngleH), 0, -Math.cos(cameraAngleH));
+  const right = new THREE.Vector3(Math.cos(cameraAngleH), 0, -Math.sin(cameraAngleH));
+
+  if (!activeChatNPC) {
+    // Teclado
+    if (keys['w'] || keys['arrowup'])    { playerMesh.position.addScaledVector(forward, speed * delta); moved = true; }
+    if (keys['s'] || keys['arrowdown'])  { playerMesh.position.addScaledVector(forward, -speed * delta); moved = true; }
+    if (keys['a'] || keys['arrowleft'])  { playerMesh.position.addScaledVector(right, -speed * delta); moved = true; }
+    if (keys['d'] || keys['arrowright']) { playerMesh.position.addScaledVector(right, speed * delta); moved = true; }
+    
+    // Joystick
+    if (joystick.active) {
+      playerMesh.position.addScaledVector(forward, -joystick.y * speed * delta);
+      playerMesh.position.addScaledVector(right, joystick.x * speed * delta);
+      moved = true;
+    }
+  }
+
+  // Limitar ao mundo
+  playerMesh.position.x = Math.max(-WORLD_SIZE, Math.min(WORLD_SIZE, playerMesh.position.x));
+  playerMesh.position.z = Math.max(-WORLD_SIZE, Math.min(WORLD_SIZE, playerMesh.position.z));
+  playerMesh.position.y = 0;
+
+  // Rotacionar player na direção do movimento
+  if (moved) {
+    const moveDir = new THREE.Vector3();
+    if (keys['w'] || keys['arrowup'])    moveDir.addScaledVector(forward, 1);
+    if (keys['s'] || keys['arrowdown'])  moveDir.addScaledVector(forward, -1);
+    if (keys['a'] || keys['arrowleft'])  moveDir.addScaledVector(right, -1);
+    if (keys['d'] || keys['arrowright']) moveDir.addScaledVector(right, 1);
+    
+    if (joystick.active) {
+      moveDir.addScaledVector(forward, -joystick.y);
+      moveDir.addScaledVector(right, joystick.x);
+    }
+    
+    if (moveDir.length() > 0) {
+      moveDir.normalize();
+      playerMesh.rotation.y = Math.atan2(moveDir.x, moveDir.z);
+    }
+  }
+
+  // Enviar posição ao servidor
+  sendTimer += delta;
+  if (sendTimer > 0.1 && ws && ws.readyState === WebSocket.OPEN) {
+    const pos = { x: playerMesh.position.x, z: playerMesh.position.z };
+    if (Math.abs(pos.x - lastSentPos.x) > 0.2 || Math.abs(pos.z - lastSentPos.z) > 0.2) {
+      ws.send(JSON.stringify({ type: 'player-move', position: pos }));
+      lastSentPos = { ...pos };
+    }
+    sendTimer = 0;
+  }
+
+  // Mover NPCs em direção ao target
+  Object.entries(npcData).forEach(([id, npc]) => {
+    const mesh = npcMeshes[id];
+    if (!mesh || !npc.targetPosition) return;
+
+    const target = new THREE.Vector3(npc.targetPosition.x, 0, npc.targetPosition.z);
+    const current = mesh.position.clone();
+    const dir = target.clone().sub(current);
+    const dist = dir.length();
+
+    if (dist < 0.3) {
+      npc.position = { x: target.x, z: target.z };
+      npc.targetPosition = null;
+      mesh.position.set(target.x, 0, target.z);
+    } else {
+      dir.normalize();
+      const npcSpeed = 4;
+      mesh.position.addScaledVector(dir, npcSpeed * delta);
+      mesh.rotation.y = Math.atan2(dir.x, dir.z);
+      npc.position = { x: mesh.position.x, z: mesh.position.z };
+    }
+  });
+
+  // Atualizar bolhas de fala
+  const now = Date.now();
+  for (let i = speechBubbles.length - 1; i >= 0; i--) {
+    const b = speechBubbles[i];
+    const mesh = npcMeshes[b.npcId];
+    if (mesh) {
+      b.sprite.position.copy(mesh.position);
+      b.sprite.position.y = 4.5;
+    }
+    if (now > b.expiry) {
+      scene.remove(b.sprite);
+      speechBubbles.splice(i, 1);
+    }
+  }
+
+  // Rotacionar objetos do mundo suavemente
+  Object.values(worldObjectMeshes).forEach(mesh => {
+    mesh.rotation.y += delta * 0.3;
+  });
+
+  // Câmera
+  const camX = playerMesh.position.x + cameraDistance * Math.sin(cameraAngleH) * Math.cos(cameraAngleV);
+  const camY = playerMesh.position.y + cameraDistance * Math.sin(cameraAngleV);
+  const camZ = playerMesh.position.z + cameraDistance * Math.cos(cameraAngleH) * Math.cos(cameraAngleV);
+  camera.position.set(camX, camY, camZ);
+  camera.lookAt(playerMesh.position.x, playerMesh.position.y + 1.5, playerMesh.position.z);
+
+  // Minimap
+  drawMinimap();
+
+  renderer.render(scene, camera);
+}
+
+// ── Resize ───────────────────────────────────────────────────────────
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ── Iniciar ──────────────────────────────────────────────────────────
+connectWS();
+animate();
+</script>
+</body>
+</html>
